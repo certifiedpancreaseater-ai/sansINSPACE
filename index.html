@@ -1,0 +1,1267 @@
+import React, { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+
+const SpaceShooter = () => {
+  const mountRef = useRef(null);
+  const [score, setScore] = useState(0);
+  const [health, setHealth] = useState(100);
+  const [gameOver, setGameOver] = useState(false);
+  const [started, setStarted] = useState(false);
+  const [isCharging, setIsCharging] = useState(false);
+  const [chargeLevel, setChargeLevel] = useState(0);
+  const [showRefusal, setShowRefusal] = useState(false);
+
+  useEffect(() => {
+    if (!mountRef.current || !started) return;
+
+    // Scene setup
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x000000, 0.015);
+    
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.position.z = 30;
+    camera.position.y = 5;
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setClearColor(0x000511);
+    mountRef.current.appendChild(renderer.domElement);
+
+    // Lighting
+    const ambientLight = new THREE.AmbientLight(0x404040, 0.5);
+    scene.add(ambientLight);
+    
+    const pointLight = new THREE.PointLight(0x00ffff, 2, 100);
+    pointLight.position.set(0, 20, 10);
+    scene.add(pointLight);
+
+    // Starfield
+    const starGeometry = new THREE.BufferGeometry();
+    const starVertices = [];
+    for (let i = 0; i < 3000; i++) {
+      const x = (Math.random() - 0.5) * 2000;
+      const y = (Math.random() - 0.5) * 2000;
+      const z = (Math.random() - 0.5) * 2000;
+      starVertices.push(x, y, z);
+    }
+    starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starVertices, 3));
+    const starMaterial = new THREE.PointsMaterial({ color: 0xffffff, size: 1.5 });
+    const stars = new THREE.Points(starGeometry, starMaterial);
+    scene.add(stars);
+
+    // Player ship - Sans meme image from URL
+    const textureLoader = new THREE.TextureLoader();
+    const shipGeometry = new THREE.PlaneGeometry(4, 4);
+    const shipMaterial = new THREE.MeshBasicMaterial({ 
+      transparent: true,
+      side: THREE.DoubleSide
+    });
+    
+    // Load Sans meme image - trying multiple popular meme sources
+    const sansImageUrls = [
+      'https://i.kym-cdn.com/entries/icons/original/000/021/665/DpQ9YJl.png', // Classic Sans face meme
+      'https://i.kym-cdn.com/photos/images/original/001/866/838/cfe.jpg', // Winking Sans
+      'https://static.wikia.nocookie.net/undertale/images/3/3a/Spr_face_sans_0.png', // Sans sprite
+    ];
+    
+    let imageLoaded = false;
+    
+    const tryLoadImage = (index) => {
+      if (index >= sansImageUrls.length || imageLoaded) {
+        // All URLs failed, use fallback canvas
+        createFallbackSans();
+        return;
+      }
+      
+      textureLoader.load(
+        sansImageUrls[index],
+        (texture) => {
+          imageLoaded = true;
+          shipMaterial.map = texture;
+          shipMaterial.needsUpdate = true;
+          console.log('Sans image loaded successfully!');
+        },
+        undefined,
+        (error) => {
+          console.log(`Failed to load Sans image ${index}, trying next...`);
+          tryLoadImage(index + 1);
+        }
+      );
+    };
+    
+    const createFallbackSans = () => {
+      console.log('Using fallback canvas Sans');
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      
+      // Transparent background
+      ctx.clearRect(0, 0, 256, 256);
+      
+      // White skull/head
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(128, 128, 100, 0, Math.PI * 2);
+      ctx.fill();
+      
+      // Black outline
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      
+      // Left eye socket (black)
+      ctx.fillStyle = '#000000';
+      ctx.beginPath();
+      ctx.ellipse(90, 110, 25, 30, 0, 0, Math.PI * 2);
+      ctx.fill();
+      
+      // Right eye socket with GLOWING BLUE EYE
+      ctx.fillStyle = '#000000';
+      ctx.beginPath();
+      ctx.ellipse(166, 110, 25, 30, 0, 0, Math.PI * 2);
+      ctx.fill();
+      
+      // GLOWING CYAN PUPIL
+      ctx.fillStyle = '#00ffff';
+      ctx.shadowColor = '#00ffff';
+      ctx.shadowBlur = 20;
+      ctx.beginPath();
+      ctx.arc(170, 108, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      
+      // Inner pupil
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(174, 105, 6, 0, Math.PI * 2);
+      ctx.fill();
+      
+      // Big goofy smile
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(128, 140, 60, 0.1, Math.PI - 0.1);
+      ctx.stroke();
+      
+      // Teeth
+      ctx.fillStyle = '#000000';
+      const teethY = 188;
+      for (let i = 0; i < 8; i++) {
+        ctx.fillRect(70 + i * 16, teethY, 12, 20);
+      }
+      
+      const fallbackTexture = new THREE.CanvasTexture(canvas);
+      shipMaterial.map = fallbackTexture;
+      shipMaterial.needsUpdate = true;
+    };
+    
+    // Try loading images
+    tryLoadImage(0);
+    
+    const ship = new THREE.Mesh(shipGeometry, shipMaterial);
+    ship.position.z = 20;
+    scene.add(ship);
+
+    // Ship glow
+    const glowGeometry = new THREE.PlaneGeometry(5, 5);
+    const glowMaterial = new THREE.MeshBasicMaterial({ 
+      color: 0x00ffff,
+      transparent: true,
+      opacity: 0.2,
+      side: THREE.DoubleSide
+    });
+    const glow = new THREE.Mesh(glowGeometry, glowMaterial);
+    glow.position.z = -0.1;
+    ship.add(glow);
+
+    // Game state
+    const bullets = [];
+    const enemies = [];
+    const particles = [];
+    let enemySpawnTimer = 0;
+    let localScore = 0;
+    let localHealth = 100;
+    let isGameOver = false;
+    let localChargeLevel = 0;
+    let localIsCharging = false;
+    let chargeStartTime = 0;
+    let megalovania = null;
+
+    // Mouse control
+    const mouse = { x: 0, y: 0 };
+    const onMouseMove = (e) => {
+      mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+      mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+    };
+    window.addEventListener('mousemove', onMouseMove);
+
+    // Shooting
+    const onMouseDown = (e) => {
+      if (isGameOver) return;
+      localIsCharging = true;
+      chargeStartTime = Date.now();
+      setIsCharging(true);
+    };
+
+    const onMouseUp = (e) => {
+      if (isGameOver || !localIsCharging) return;
+      
+      localIsCharging = false;
+      setIsCharging(false);
+      
+      const chargeDuration = Date.now() - chargeStartTime;
+      const finalChargeLevel = Math.min(chargeDuration / 5000, 1); // 5 seconds to full charge
+      
+      if (finalChargeLevel >= 1) {
+        // Fire MAX KAMEHAMEHA - BUT IT REFUSED
+        fireMaxKamehameha();
+      } else if (finalChargeLevel >= 0.3) {
+        // Fire charged beam
+        fireChargedBeam(finalChargeLevel);
+      } else {
+        // Fire normal bullet
+        fireNormalBullet(e);
+      }
+      
+      localChargeLevel = 0;
+      setChargeLevel(0);
+    };
+
+    const fireNormalBullet = (e) => {
+      const clickX = (e.clientX / window.innerWidth) * 2 - 1;
+      const clickY = -(e.clientY / window.innerHeight) * 2 + 1;
+      const targetPos = new THREE.Vector3(clickX * 20, clickY * 15, -30);
+      
+      const bulletGeometry = new THREE.SphereGeometry(0.8, 12, 12);
+      const bulletMaterial = new THREE.MeshBasicMaterial({ 
+        color: 0xffff00,
+        emissive: 0xffff00
+      });
+      const bullet = new THREE.Mesh(bulletGeometry, bulletMaterial);
+      bullet.position.copy(ship.position);
+      bullet.position.z -= 2;
+      
+      const direction = new THREE.Vector3()
+        .subVectors(targetPos, bullet.position)
+        .normalize();
+      
+      bullet.userData = { direction: direction, isKamehameha: false, hitRadius: 0.8 };
+      scene.add(bullet);
+      bullets.push(bullet);
+
+      const trailGeometry = new THREE.SphereGeometry(1.2, 12, 12);
+      const trailMaterial = new THREE.MeshBasicMaterial({ 
+        color: 0xffff00,
+        transparent: true,
+        opacity: 0.5
+      });
+      const trail = new THREE.Mesh(trailGeometry, trailMaterial);
+      trail.position.copy(bullet.position);
+      scene.add(trail);
+      particles.push({ mesh: trail, life: 0.3, decay: 0.02 });
+    };
+
+    const fireChargedBeam = (chargeLevel) => {
+      // Play Gaster Blaster sound
+      playGasterBlasterSound();
+      
+      // Spawn Gaster Blaster in front of current ship position
+      const blasterGroup = new THREE.Group();
+      
+      // Skull base (elongated for blaster look)
+      const skullGeometry = new THREE.SphereGeometry(2, 10, 10);
+      const skullMaterial = new THREE.MeshBasicMaterial({ 
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0
+      });
+      const skull = new THREE.Mesh(skullGeometry, skullMaterial);
+      skull.scale.set(1, 0.8, 1.2);
+      blasterGroup.add(skull);
+      
+      // Eye sockets (glowing cyan/blue)
+      const eyeGeometry = new THREE.SphereGeometry(0.5, 8, 8);
+      const eyeMaterial = new THREE.MeshBasicMaterial({ 
+        color: 0x0088ff,
+        emissive: 0x0088ff,
+        emissiveIntensity: 0,
+        transparent: true,
+        opacity: 0
+      });
+      const leftEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+      leftEye.position.set(-0.8, 0.3, 1.5);
+      blasterGroup.add(leftEye);
+      
+      const rightEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+      rightEye.position.set(0.8, 0.3, 1.5);
+      blasterGroup.add(rightEye);
+      
+      // Jaw/mouth area
+      const jawGeometry = new THREE.BoxGeometry(1.5, 0.8, 1);
+      const jaw = new THREE.Mesh(jawGeometry, skullMaterial);
+      jaw.position.set(0, -1, 1.2);
+      blasterGroup.add(jaw);
+      
+      // Horn/spikes on top
+      const hornGeometry = new THREE.ConeGeometry(0.4, 1.2, 6);
+      const leftHorn = new THREE.Mesh(hornGeometry, skullMaterial);
+      leftHorn.position.set(-1, 1.5, 0.5);
+      leftHorn.rotation.z = -0.3;
+      blasterGroup.add(leftHorn);
+      
+      const rightHorn = new THREE.Mesh(hornGeometry, skullMaterial);
+      rightHorn.position.set(1, 1.5, 0.5);
+      rightHorn.rotation.z = 0.3;
+      blasterGroup.add(rightHorn);
+      
+      // Position blaster in front of ship
+      blasterGroup.position.copy(ship.position);
+      blasterGroup.position.z -= 5;
+      blasterGroup.rotation.y = Math.PI;
+      
+      scene.add(blasterGroup);
+      
+      // Animate blaster appearance (fade in + scale)
+      let appearTime = 0;
+      const appearDuration = 0.3; // 0.3 seconds to appear
+      
+      const animateAppear = () => {
+        appearTime += 0.016;
+        const progress = Math.min(appearTime / appearDuration, 1);
+        
+        // Fade in
+        const opacity = progress;
+        skull.material.opacity = opacity;
+        jaw.material.opacity = opacity;
+        leftHorn.material.opacity = opacity;
+        rightHorn.material.opacity = opacity;
+        leftEye.material.opacity = opacity;
+        rightEye.material.opacity = opacity;
+        leftEye.material.emissiveIntensity = progress * 3;
+        rightEye.material.emissiveIntensity = progress * 3;
+        
+        // Scale up
+        blasterGroup.scale.setScalar(progress);
+        
+        if (progress < 1) {
+          requestAnimationFrame(animateAppear);
+        } else {
+          // After appearing, fire the beam
+          setTimeout(() => fireBeamFromBlaster(blasterGroup, chargeLevel), 100);
+        }
+      };
+      
+      animateAppear();
+    };
+    
+    const fireBeamFromBlaster = (blasterGroup, chargeLevel) => {
+      const beamRadius = 1.5 + (chargeLevel * 2.5);
+      const beamLength = 50 + (chargeLevel * 30);
+      
+      // Create the blue beam
+      const beamGeometry = new THREE.CylinderGeometry(beamRadius, beamRadius * 0.8, beamLength, 16);
+      const beamMaterial = new THREE.MeshBasicMaterial({ 
+        color: 0x0088ff,
+        transparent: true,
+        opacity: 0.85,
+        emissive: 0x0088ff,
+        emissiveIntensity: 1.5
+      });
+      const beam = new THREE.Mesh(beamGeometry, beamMaterial);
+      
+      // Position beam coming from blaster's mouth
+      beam.position.copy(blasterGroup.position);
+      beam.position.z -= beamLength / 2;
+      beam.rotation.x = Math.PI / 2;
+      
+      beam.userData = { 
+        direction: new THREE.Vector3(0, 0, -1),
+        isKamehameha: true,
+        life: 4.0, // 4 seconds total
+        maxLife: 4.0,
+        hitRadius: beamRadius,
+        chargeLevel: chargeLevel,
+        blaster: blasterGroup
+      };
+      scene.add(beam);
+      bullets.push(beam);
+
+      // Blue energy particles
+      const particleCount = Math.floor(30 + chargeLevel * 40);
+      for (let i = 0; i < particleCount; i++) {
+        const geometry = new THREE.SphereGeometry(0.2 + chargeLevel * 0.3, 8, 8);
+        const material = new THREE.MeshBasicMaterial({ 
+          color: 0x0088ff,
+          transparent: true,
+          opacity: 1
+        });
+        const particle = new THREE.Mesh(geometry, material);
+        particle.position.copy(blasterGroup.position);
+        particle.userData = {
+          velocity: new THREE.Vector3(
+            (Math.random() - 0.5) * 4,
+            (Math.random() - 0.5) * 4,
+            -Math.random() * 8 - 5
+          )
+        };
+        scene.add(particle);
+        particles.push({ mesh: particle, life: 1, decay: 0.03 });
+      }
+    };
+    
+    const playGasterBlasterSound = () => {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      const audioCtx = new AudioContext();
+      const now = audioCtx.currentTime;
+      
+      // Deep rumble bass
+      const bass = audioCtx.createOscillator();
+      const bassGain = audioCtx.createGain();
+      const bassFilter = audioCtx.createBiquadFilter();
+      
+      bass.connect(bassFilter);
+      bassFilter.connect(bassGain);
+      bassGain.connect(audioCtx.destination);
+      
+      bass.type = 'sawtooth';
+      bassFilter.type = 'lowpass';
+      bassFilter.frequency.value = 400;
+      bassFilter.Q.value = 3;
+      
+      bass.frequency.setValueAtTime(60, now);
+      bass.frequency.linearRampToValueAtTime(45, now + 0.6);
+      
+      bassGain.gain.setValueAtTime(0, now);
+      bassGain.gain.linearRampToValueAtTime(0.2, now + 0.04);
+      bassGain.gain.setValueAtTime(0.2, now + 0.5);
+      bassGain.gain.exponentialRampToValueAtTime(0.01, now + 0.7);
+      
+      bass.start(now);
+      bass.stop(now + 0.7);
+      
+      // Mid-range harmonics
+      const mid = audioCtx.createOscillator();
+      const midGain = audioCtx.createGain();
+      const midFilter = audioCtx.createBiquadFilter();
+      
+      mid.connect(midFilter);
+      midFilter.connect(midGain);
+      midGain.connect(audioCtx.destination);
+      
+      mid.type = 'square';
+      midFilter.type = 'bandpass';
+      midFilter.frequency.value = 1200;
+      midFilter.Q.value = 5;
+      
+      mid.frequency.setValueAtTime(180, now);
+      mid.frequency.exponentialRampToValueAtTime(120, now + 0.6);
+      
+      midGain.gain.setValueAtTime(0, now);
+      midGain.gain.linearRampToValueAtTime(0.1, now + 0.02);
+      midGain.gain.setValueAtTime(0.1, now + 0.4);
+      midGain.gain.exponentialRampToValueAtTime(0.01, now + 0.65);
+      
+      mid.start(now);
+      mid.stop(now + 0.65);
+      
+      // Sub-bass
+      const sub = audioCtx.createOscillator();
+      const subGain = audioCtx.createGain();
+      
+      sub.connect(subGain);
+      subGain.connect(audioCtx.destination);
+      
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(35, now);
+      sub.frequency.linearRampToValueAtTime(28, now + 0.4);
+      
+      subGain.gain.setValueAtTime(0, now);
+      subGain.gain.linearRampToValueAtTime(0.25, now + 0.06);
+      subGain.gain.exponentialRampToValueAtTime(0.01, now + 0.7);
+      
+      sub.start(now);
+      sub.stop(now + 0.7);
+    };
+
+    const fireMaxKamehameha = () => {
+      // Show "But it refused" screen
+      setShowRefusal(true);
+      
+      // Play Megalovania (improved synthesis)
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      const audioCtx = new AudioContext();
+      
+      // Function to play a note with better envelope
+      const playNote = (freq, time, duration, volume = 0.15) => {
+        setTimeout(() => {
+          const oscillator = audioCtx.createOscillator();
+          const gainNode = audioCtx.createGain();
+          const filter = audioCtx.createBiquadFilter();
+          
+          oscillator.connect(filter);
+          filter.connect(gainNode);
+          gainNode.connect(audioCtx.destination);
+          
+          oscillator.type = 'square';
+          oscillator.frequency.value = freq;
+          
+          // Low-pass filter for smoother sound
+          filter.type = 'lowpass';
+          filter.frequency.value = 2000;
+          filter.Q.value = 1;
+          
+          // Better ADSR envelope
+          const now = audioCtx.currentTime;
+          gainNode.gain.setValueAtTime(0, now);
+          gainNode.gain.linearRampToValueAtTime(volume, now + 0.01); // Attack
+          gainNode.gain.linearRampToValueAtTime(volume * 0.7, now + 0.05); // Decay
+          gainNode.gain.setValueAtTime(volume * 0.7, now + duration - 0.05); // Sustain
+          gainNode.gain.linearRampToValueAtTime(0, now + duration); // Release
+          
+          oscillator.start(now);
+          oscillator.stop(now + duration);
+        }, time * 1000);
+      };
+      
+      // Megalovania main melody with harmony
+      const melody = [
+        // Bar 1
+        { freq: 293.66, time: 0, duration: 0.12 },      // D
+        { freq: 293.66, time: 0.13, duration: 0.12 },   // D
+        { freq: 587.33, time: 0.26, duration: 0.24 },   // D (octave)
+        { freq: 440.00, time: 0.52, duration: 0.36 },   // A
+        { freq: 415.30, time: 0.91, duration: 0.24 },   // G#
+        { freq: 392.00, time: 1.17, duration: 0.24 },   // G
+        { freq: 329.63, time: 1.43, duration: 0.24 },   // F
+        { freq: 293.66, time: 1.69, duration: 0.12 },   // D
+        { freq: 329.63, time: 1.82, duration: 0.12 },   // F
+        { freq: 392.00, time: 1.95, duration: 0.12 },   // G
+        
+        // Bar 2
+        { freq: 261.63, time: 2.21, duration: 0.12 },   // C
+        { freq: 261.63, time: 2.34, duration: 0.12 },   // C
+        { freq: 587.33, time: 2.47, duration: 0.24 },   // D (octave)
+        { freq: 440.00, time: 2.73, duration: 0.36 },   // A
+        { freq: 415.30, time: 3.12, duration: 0.24 },   // G#
+        { freq: 392.00, time: 3.38, duration: 0.24 },   // G
+        { freq: 329.63, time: 3.64, duration: 0.24 },   // F
+        { freq: 293.66, time: 3.90, duration: 0.12 },   // D
+        { freq: 329.63, time: 4.03, duration: 0.12 },   // F
+        { freq: 392.00, time: 4.16, duration: 0.12 },   // G
+      ];
+      
+      // Bass line (lower octave for depth)
+      const bass = [
+        { freq: 146.83, time: 0, duration: 0.5 },       // D bass
+        { freq: 146.83, time: 0.52, duration: 0.4 },    // D bass
+        { freq: 130.81, time: 2.21, duration: 0.5 },    // C bass
+        { freq: 130.81, time: 2.73, duration: 0.4 },    // C bass
+      ];
+      
+      // Play multiple loops
+      for (let loop = 0; loop < 2; loop++) {
+        const offset = loop * 4.42;
+        
+        // Play melody
+        melody.forEach(note => {
+          playNote(note.freq, note.time + offset, note.duration, 0.12);
+        });
+        
+        // Play bass
+        bass.forEach(note => {
+          playNote(note.freq, note.time + offset, note.duration, 0.08);
+        });
+        
+        // Add harmony (fifth above)
+        melody.forEach(note => {
+          if (note.duration > 0.2) { // Only on longer notes
+            playNote(note.freq * 1.5, note.time + offset, note.duration, 0.06);
+          }
+        });
+      }
+      
+      // Gaster Blaster sound at the end (9 seconds in) - authentic version
+      setTimeout(() => {
+        const now = audioCtx.currentTime;
+        
+        // Create multiple oscillators for the complex Gaster Blaster sound
+        // Layer 1: Deep rumble bass (main power)
+        const bass = audioCtx.createOscillator();
+        const bassGain = audioCtx.createGain();
+        const bassFilter = audioCtx.createBiquadFilter();
+        
+        bass.connect(bassFilter);
+        bassFilter.connect(bassGain);
+        bassGain.connect(audioCtx.destination);
+        
+        bass.type = 'sawtooth';
+        bassFilter.type = 'lowpass';
+        bassFilter.frequency.value = 400;
+        bassFilter.Q.value = 3;
+        
+        bass.frequency.setValueAtTime(60, now);
+        bass.frequency.linearRampToValueAtTime(45, now + 0.8);
+        
+        bassGain.gain.setValueAtTime(0, now);
+        bassGain.gain.linearRampToValueAtTime(0.25, now + 0.05);
+        bassGain.gain.setValueAtTime(0.25, now + 0.6);
+        bassGain.gain.exponentialRampToValueAtTime(0.01, now + 0.9);
+        
+        bass.start(now);
+        bass.stop(now + 0.9);
+        
+        // Layer 2: Mid-range harmonics (the "screech")
+        const mid = audioCtx.createOscillator();
+        const midGain = audioCtx.createGain();
+        const midFilter = audioCtx.createBiquadFilter();
+        
+        mid.connect(midFilter);
+        midFilter.connect(midGain);
+        midGain.connect(audioCtx.destination);
+        
+        mid.type = 'square';
+        midFilter.type = 'bandpass';
+        midFilter.frequency.value = 1200;
+        midFilter.Q.value = 5;
+        
+        mid.frequency.setValueAtTime(180, now);
+        mid.frequency.exponentialRampToValueAtTime(120, now + 0.8);
+        
+        midGain.gain.setValueAtTime(0, now);
+        midGain.gain.linearRampToValueAtTime(0.12, now + 0.03);
+        midGain.gain.setValueAtTime(0.12, now + 0.5);
+        midGain.gain.exponentialRampToValueAtTime(0.01, now + 0.85);
+        
+        mid.start(now);
+        mid.stop(now + 0.85);
+        
+        // Layer 3: High frequency "sizzle"
+        const high = audioCtx.createOscillator();
+        const highGain = audioCtx.createGain();
+        const highFilter = audioCtx.createBiquadFilter();
+        
+        high.connect(highFilter);
+        highFilter.connect(highGain);
+        highGain.connect(audioCtx.destination);
+        
+        high.type = 'sawtooth';
+        highFilter.type = 'highpass';
+        highFilter.frequency.value = 2000;
+        highFilter.Q.value = 2;
+        
+        high.frequency.setValueAtTime(800, now);
+        high.frequency.exponentialRampToValueAtTime(300, now + 0.6);
+        
+        highGain.gain.setValueAtTime(0, now);
+        highGain.gain.linearRampToValueAtTime(0.08, now + 0.02);
+        highGain.gain.exponentialRampToValueAtTime(0.01, now + 0.7);
+        
+        high.start(now);
+        high.stop(now + 0.7);
+        
+        // Layer 4: Sub-bass rumble (physical impact)
+        const sub = audioCtx.createOscillator();
+        const subGain = audioCtx.createGain();
+        
+        sub.connect(subGain);
+        subGain.connect(audioCtx.destination);
+        
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(35, now);
+        sub.frequency.linearRampToValueAtTime(28, now + 0.5);
+        
+        subGain.gain.setValueAtTime(0, now);
+        subGain.gain.linearRampToValueAtTime(0.3, now + 0.08);
+        subGain.gain.exponentialRampToValueAtTime(0.01, now + 0.9);
+        
+        sub.start(now);
+        sub.stop(now + 0.9);
+        
+        // Layer 5: Noise burst (the "blast" texture)
+        const bufferSize = audioCtx.sampleRate * 0.8;
+        const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+        const data = buffer.getChannelData(0);
+        
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.3));
+        }
+        
+        const noise = audioCtx.createBufferSource();
+        const noiseGain = audioCtx.createGain();
+        const noiseFilter = audioCtx.createBiquadFilter();
+        
+        noise.buffer = buffer;
+        noise.connect(noiseFilter);
+        noiseFilter.connect(noiseGain);
+        noiseGain.connect(audioCtx.destination);
+        
+        noiseFilter.type = 'bandpass';
+        noiseFilter.frequency.value = 600;
+        noiseFilter.Q.value = 0.5;
+        
+        noiseGain.gain.setValueAtTime(0.15, now);
+        noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.6);
+        
+        noise.start(now);
+        noise.stop(now + 0.8);
+      }, 9000);
+      
+      // After 10 seconds, clear screen and hide refusal
+      setTimeout(() => {
+        setShowRefusal(false);
+        
+        // Create screen-wide flash effect
+        for (let i = 0; i < 100; i++) {
+          const geometry = new THREE.SphereGeometry(1, 8, 8);
+          const material = new THREE.MeshBasicMaterial({ 
+            color: 0xffffff,
+            transparent: true,
+            opacity: 1
+          });
+          const particle = new THREE.Mesh(geometry, material);
+          particle.position.copy(ship.position);
+          particle.userData = {
+            velocity: new THREE.Vector3(
+              (Math.random() - 0.5) * 10,
+              (Math.random() - 0.5) * 10,
+              (Math.random() - 0.5) * 10
+            )
+          };
+          scene.add(particle);
+          particles.push({ mesh: particle, life: 1.5, decay: 0.03 });
+        }
+        
+        // Delete all meteors on screen!
+        for (let i = enemies.length - 1; i >= 0; i--) {
+          const enemy = enemies[i];
+          createExplosion(enemy.position, 0xffffff);
+          scene.remove(enemy);
+          localScore += enemy.userData.isBig ? 50 : 10;
+          enemies.splice(i, 1);
+        }
+        setScore(localScore);
+        
+        // Create massive Gaster Blasters around the edges
+        const blasterPositions = [
+          { x: -15, y: 10 },
+          { x: 15, y: 10 },
+          { x: -15, y: -10 },
+          { x: 15, y: -10 },
+        ];
+        
+        blasterPositions.forEach((pos, index) => {
+          setTimeout(() => {
+            const skullGroup = new THREE.Group();
+            
+            // Giant skull
+            const skullGeometry = new THREE.SphereGeometry(4, 12, 12);
+            const skullMaterial = new THREE.MeshBasicMaterial({ 
+              color: 0xffffff,
+              transparent: true,
+              opacity: 0.95
+            });
+            const skull = new THREE.Mesh(skullGeometry, skullMaterial);
+            skullGroup.add(skull);
+            
+            // Glowing eyes
+            const eyeGeometry = new THREE.SphereGeometry(1, 8, 8);
+            const eyeMaterial = new THREE.MeshBasicMaterial({ 
+              color: 0x00ffff,
+              emissive: 0x00ffff,
+              emissiveIntensity: 3
+            });
+            const leftEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+            leftEye.position.set(-1.5, 0.8, 3);
+            skullGroup.add(leftEye);
+            
+            const rightEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+            rightEye.position.set(1.5, 0.8, 3);
+            skullGroup.add(rightEye);
+            
+            // Jaw
+            const jawGeometry = new THREE.BoxGeometry(3.5, 2, 2.5);
+            const jaw = new THREE.Mesh(jawGeometry, skullMaterial);
+            jaw.position.set(0, -2.5, 2);
+            skullGroup.add(jaw);
+            
+            skullGroup.position.set(pos.x, pos.y, -10);
+            scene.add(skullGroup);
+            
+            // Convergent beams
+            const beamGeometry = new THREE.CylinderGeometry(3, 2, 80, 24);
+            const beamMaterial = new THREE.MeshBasicMaterial({ 
+              color: 0xffffff,
+              transparent: true,
+              opacity: 0.9,
+              emissive: 0x00ffff,
+              emissiveIntensity: 2
+            });
+            const beam = new THREE.Mesh(beamGeometry, beamMaterial);
+            beam.position.copy(skullGroup.position);
+            beam.position.z -= 40;
+            beam.rotation.x = Math.PI / 2;
+            
+            beam.userData = { 
+              direction: new THREE.Vector3(0, 0, -1),
+              isKamehameha: true,
+              life: 2.0, // 2 seconds for max charge blasters
+              maxLife: 2.0,
+              hitRadius: 3,
+              isMaxCharge: true,
+              blaster: skullGroup
+            };
+            scene.add(beam);
+            bullets.push(beam);
+          }, index * 100);
+        });
+      }, 10000);
+    };
+
+    const onKeyDown = (e) => {
+      if (e.code === 'Space' && !isGameOver && !localIsCharging) {
+        e.preventDefault();
+        localIsCharging = true;
+        chargeStartTime = Date.now();
+        setIsCharging(true);
+      }
+    };
+
+    const onKeyUp = (e) => {
+      if (e.code === 'Space' && localIsCharging) {
+        e.preventDefault();
+        onMouseUp({ clientX: window.innerWidth / 2, clientY: window.innerHeight / 2 });
+      }
+    };
+
+    window.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mouseup', onMouseUp);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+
+    // Create meteor
+    const createEnemy = () => {
+      const isBigMeteor = Math.random() < 0.1; // Reduced to 10%
+      const size = isBigMeteor ? Math.random() * 1.5 + 2.5 : Math.random() * 1.5 + 1;
+      const geometry = new THREE.DodecahedronGeometry(size, 0);
+      const material = new THREE.MeshPhongMaterial({ 
+        color: isBigMeteor ? 0x4a4a4a : 0x8b4513,
+        emissive: isBigMeteor ? 0x220000 : 0x331100,
+        emissiveIntensity: isBigMeteor ? 0.5 : 0.3,
+        flatShading: true
+      });
+      const enemy = new THREE.Mesh(geometry, material);
+      
+      // Position meteor in front of ship, aimed towards it
+      const shipPos = ship.position.clone();
+      enemy.position.set(
+        shipPos.x + (Math.random() - 0.5) * 30,
+        shipPos.y + (Math.random() - 0.5) * 20,
+        -50
+      );
+      
+      // Calculate direction towards ship
+      const direction = new THREE.Vector3()
+        .subVectors(shipPos, enemy.position)
+        .normalize();
+      
+      enemy.userData = { 
+        speed: isBigMeteor ? Math.random() * 0.12 + 0.08 : Math.random() * 0.15 + 0.1,
+        rotationSpeed: Math.random() * 0.08 + 0.03,
+        size: size,
+        direction: direction,
+        isBig: isBigMeteor,
+        health: isBigMeteor ? Math.floor(Math.random() * 2) + 3 : 1 // 3-4 hits for big
+      };
+      scene.add(enemy);
+      enemies.push(enemy);
+    };
+
+    // Create powerup
+    const createPowerup = () => {
+      const geometry = new THREE.OctahedronGeometry(1, 0);
+      const material = new THREE.MeshBasicMaterial({ 
+        color: 0xff00ff,
+        transparent: true,
+        opacity: 0.8
+      });
+      const powerup = new THREE.Mesh(geometry, material);
+      powerup.position.set(
+        (Math.random() - 0.5) * 35,
+        (Math.random() - 0.5) * 25,
+        -50
+      );
+      powerup.userData = { 
+        speed: 0.2,
+        rotationSpeed: 0.05
+      };
+      scene.add(powerup);
+      powerups.push(powerup);
+    };
+
+    // Create explosion
+    const createExplosion = (position, color = 0xff6600) => {
+      for (let i = 0; i < 20; i++) {
+        const geometry = new THREE.SphereGeometry(0.3, 4, 4);
+        const material = new THREE.MeshBasicMaterial({ 
+          color: color,
+          transparent: true,
+          opacity: 1
+        });
+        const particle = new THREE.Mesh(geometry, material);
+        particle.position.copy(position);
+        particle.userData = {
+          velocity: new THREE.Vector3(
+            (Math.random() - 0.5) * 2,
+            (Math.random() - 0.5) * 2,
+            (Math.random() - 0.5) * 2
+          )
+        };
+        scene.add(particle);
+        particles.push({ mesh: particle, life: 1, decay: 0.03 });
+      }
+    };
+
+    // Animation loop
+    const animate = () => {
+      if (isGameOver) return;
+      
+      requestAnimationFrame(animate);
+
+      // Rotate stars
+      stars.rotation.y += 0.0002;
+
+      // Move ship to mouse position with screen bounds
+      const targetX = mouse.x * 20;
+      const targetY = mouse.y * 15;
+      
+      // Clamp ship position to screen bounds
+      const maxX = 18;
+      const maxY = 13;
+      const minX = -18;
+      const minY = -13;
+      
+      ship.position.x += (targetX - ship.position.x) * 0.1;
+      ship.position.y += (targetY - ship.position.y) * 0.1;
+      
+      // Apply bounds
+      ship.position.x = Math.max(minX, Math.min(maxX, ship.position.x));
+      ship.position.y = Math.max(minY, Math.min(maxY, ship.position.y));
+      
+      // Slight tilt based on movement
+      ship.rotation.z = -mouse.x * 0.2;
+
+      // Pulse glow
+      const pulseScale = 1 + Math.sin(Date.now() * 0.005) * 0.2;
+      glow.scale.setScalar(pulseScale + (localIsCharging ? localChargeLevel * 2 : 0));
+      
+      // Change glow color when charging
+      if (localIsCharging) {
+        glow.material.color.setHex(0x00ffff);
+        glow.material.opacity = 0.2 + localChargeLevel * 0.3;
+      } else {
+        glow.material.color.setHex(0x00ffff);
+        glow.material.opacity = 0.2;
+      }
+
+      // Update charge level
+      if (localIsCharging) {
+        const elapsed = Date.now() - chargeStartTime;
+        localChargeLevel = Math.min(elapsed / 5000, 1);
+        setChargeLevel(localChargeLevel);
+      }
+
+      // Update bullets
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const bullet = bullets[i];
+        
+        if (bullet.userData.isKamehameha) {
+          // Gaster Blaster beam behavior - stays in place
+          bullet.userData.life -= 0.016;
+          
+          // Fade out only in last 0.5 seconds
+          const fadeThreshold = 0.5;
+          if (bullet.userData.life < fadeThreshold) {
+            bullet.material.opacity = (bullet.userData.life / fadeThreshold) * 0.85;
+          }
+          
+          // Keep blaster visible and fade it out with beam
+          if (bullet.userData.blaster) {
+            const opacity = bullet.userData.life < fadeThreshold 
+              ? (bullet.userData.life / fadeThreshold) * 0.95 
+              : 0.95;
+            bullet.userData.blaster.children.forEach(child => {
+              child.material.opacity = opacity;
+              if (child.material.emissiveIntensity !== undefined) {
+                child.material.emissiveIntensity = bullet.userData.life > fadeThreshold ? 3 : (bullet.userData.life / fadeThreshold) * 3;
+              }
+            });
+          }
+          
+          // Pulsing effect
+          const pulseSpeed = bullet.userData.isMaxCharge ? 0.05 : 0.03;
+          const scale = 1 + Math.sin(Date.now() * pulseSpeed) * 0.15;
+          bullet.scale.set(scale, 1, scale);
+          
+          if (bullet.userData.life <= 0) {
+            scene.remove(bullet);
+            if (bullet.userData.blaster) {
+              scene.remove(bullet.userData.blaster);
+            }
+            bullets.splice(i, 1);
+          }
+        } else {
+          // Normal bullet
+          bullet.position.add(bullet.userData.direction.clone().multiplyScalar(1.5));
+          
+          if (bullet.position.z < -60 || Math.abs(bullet.position.x) > 50 || Math.abs(bullet.position.y) > 50) {
+            scene.remove(bullet);
+            bullets.splice(i, 1);
+          }
+        }
+      }
+
+      // Spawn enemies (slower spawn rate)
+      enemySpawnTimer++;
+      if (enemySpawnTimer > 60) { // Increased from 40 to 60
+        createEnemy();
+        enemySpawnTimer = 0;
+      }
+
+      // Update enemies
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const enemy = enemies[i];
+        
+        // Move meteor towards ship using stored direction
+        enemy.position.add(
+          enemy.userData.direction.clone().multiplyScalar(enemy.userData.speed)
+        );
+        
+        enemy.rotation.x += enemy.userData.rotationSpeed;
+        enemy.rotation.y += enemy.userData.rotationSpeed;
+
+        // Check collision with bullets
+        for (let j = bullets.length - 1; j >= 0; j--) {
+          const bullet = bullets[j];
+          
+          if (bullet.userData.isKamehameha) {
+            // Gaster Blaster beam hits everything in its path
+            const distToBeam = Math.sqrt(
+              Math.pow(enemy.position.x - bullet.position.x, 2) +
+              Math.pow(enemy.position.y - bullet.position.y, 2)
+            );
+            
+            const hitRadius = bullet.userData.hitRadius || 5;
+            const zRange = bullet.userData.isMaxCharge ? 50 : 30;
+            
+            if (distToBeam < hitRadius && Math.abs(enemy.position.z - bullet.position.z) < zRange) {
+              createExplosion(enemy.position, 0x0088ff);
+              scene.remove(enemy);
+              enemies.splice(i, 1);
+              localScore += enemy.userData.isBig ? 50 : 10;
+              setScore(localScore);
+              break;
+            }
+          } else {
+            // Normal bullet collision
+            const dist = enemy.position.distanceTo(bullet.position);
+            const hitRadius = bullet.userData.hitRadius || 0.8;
+            if (dist < enemy.userData.size + hitRadius) {
+              enemy.userData.health--;
+              scene.remove(bullet);
+              bullets.splice(j, 1);
+              
+              // Create hit effect
+              const hitEffect = new THREE.SphereGeometry(0.5, 8, 8);
+              const hitMaterial = new THREE.MeshBasicMaterial({ 
+                color: 0xffaa00,
+                transparent: true,
+                opacity: 1
+              });
+              const hit = new THREE.Mesh(hitEffect, hitMaterial);
+              hit.position.copy(enemy.position);
+              scene.add(hit);
+              particles.push({ mesh: hit, life: 0.5, decay: 0.05 });
+              
+              if (enemy.userData.health <= 0) {
+                createExplosion(enemy.position, enemy.userData.isBig ? 0xff0000 : 0xff6600);
+                scene.remove(enemy);
+                enemies.splice(i, 1);
+                localScore += enemy.userData.isBig ? 50 : 10;
+                setScore(localScore);
+              }
+              break;
+            }
+          }
+        }
+
+        // Check collision with ship
+        if (enemy.position.z > ship.position.z - 5) {
+          const dist = enemy.position.distanceTo(ship.position);
+          if (dist < enemy.userData.size + 1) {
+            createExplosion(ship.position, 0x00ff88);
+            scene.remove(enemy);
+            enemies.splice(i, 1);
+            localHealth -= 2;
+            setHealth(Math.max(0, localHealth));
+            
+            if (localHealth <= 0) {
+              isGameOver = true;
+              setGameOver(true);
+            }
+          }
+        }
+
+        // Remove if too far
+        if (enemy.position.z > 50 || enemy.position.distanceTo(ship.position) > 100) {
+          scene.remove(enemy);
+          enemies.splice(i, 1);
+        }
+      }
+
+      // Update particles
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life -= p.decay;
+        p.mesh.material.opacity = p.life;
+        
+        if (p.mesh.userData.velocity) {
+          p.mesh.position.add(p.mesh.userData.velocity);
+        }
+        
+        if (p.life <= 0) {
+          scene.remove(p.mesh);
+          particles.splice(i, 1);
+        }
+      }
+
+      renderer.render(scene, camera);
+    };
+
+    animate();
+
+    // Handle resize
+    const handleResize = () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    };
+    window.addEventListener('resize', handleResize);
+
+    // Cleanup
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mouseup', onMouseUp);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('resize', handleResize);
+      mountRef.current?.removeChild(renderer.domElement);
+      renderer.dispose();
+    };
+  }, [started]);
+
+  const restartGame = () => {
+    setScore(0);
+    setHealth(100);
+    setGameOver(false);
+    setIsCharging(false);
+    setChargeLevel(0);
+    setStarted(false);
+    setTimeout(() => setStarted(true), 100);
+  };
+
+  return (
+    <div className="relative w-full h-screen overflow-hidden bg-black">
+      <div ref={mountRef} className="w-full h-full" />
+      
+      {!started && (
+        <div className="absolute inset-0 flex items-center justify-center bg-black bg-opacity-80">
+          <div className="text-center">
+            <h1 className="text-6xl font-bold text-cyan-400 mb-4 animate-pulse">
+              COSMIC DEFENDER
+            </h1>
+            <p className="text-xl text-white mb-2">Move mouse to fly</p>
+            <p className="text-xl text-white mb-8">Click to shoot • Hold 5s for determination...</p>
+            <button
+              onClick={() => setStarted(true)}
+              className="px-8 py-4 bg-gradient-to-r from-cyan-500 to-blue-500 text-white text-2xl font-bold rounded-lg hover:from-cyan-400 hover:to-blue-400 transition-all transform hover:scale-105"
+            >
+              START GAME
+            </button>
+          </div>
+        </div>
+      )}
+
+      {started && (
+        <>
+          <div className="absolute top-4 left-4 text-white font-mono">
+            <div className="text-3xl font-bold text-yellow-400 mb-2">
+              SCORE: {score}
+            </div>
+            <div className="flex items-center gap-2 mb-2">
+              <span className="text-lg">HULL:</span>
+              <div className="w-48 h-6 bg-gray-800 rounded-full overflow-hidden border-2 border-cyan-500">
+                <div 
+                  className={`h-full transition-all duration-300 ${
+                    health > 60 ? 'bg-green-500' : health > 30 ? 'bg-yellow-500' : 'bg-red-500'
+                  }`}
+                  style={{ width: `${health}%` }}
+                />
+              </div>
+              <span className="text-lg">{health}%</span>
+            </div>
+            {isCharging && (
+              <div className="mb-2">
+                <div className="text-lg text-cyan-400 font-bold mb-1">
+                  {chargeLevel >= 1 ? '💀 MAX CHARGE GASTER BLASTER 💀' : chargeLevel >= 0.3 ? '⚡ CHARGED BEAM ⚡' : 'CHARGING...'}
+                </div>
+                <div className="w-48 h-4 bg-gray-800 rounded-full overflow-hidden border-2 border-cyan-400">
+                  <div 
+                    className={`h-full transition-all duration-100 ${
+                      chargeLevel >= 1 ? 'bg-gradient-to-r from-white via-cyan-300 to-blue-400' : 'bg-gradient-to-r from-cyan-500 to-blue-500'
+                    }`}
+                    style={{ width: `${chargeLevel * 100}%` }}
+                  />
+                </div>
+              </div>
+            )}
+            <div className="text-sm text-gray-400 mt-2">
+              Hold Click/Space: Partial charge = bigger beam
+            </div>
+            <div className="text-sm text-gray-400">
+              Full charge (5s) = But it refused... 💀
+            </div>
+          </div>
+
+          {gameOver && (
+            <div className="absolute inset-0 flex items-center justify-center bg-black bg-opacity-90">
+              <div className="text-center">
+                <h2 className="text-6xl font-bold text-red-500 mb-4">GAME OVER</h2>
+                <p className="text-3xl text-white mb-2">Final Score: {score}</p>
+                <button
+                  onClick={restartGame}
+                  className="mt-8 px-8 py-4 bg-gradient-to-r from-cyan-500 to-blue-500 text-white text-2xl font-bold rounded-lg hover:from-cyan-400 hover:to-blue-400 transition-all transform hover:scale-105"
+                >
+                  PLAY AGAIN
+                </button>
+              </div>
+            </div>
+          )}
+
+          {showRefusal && (
+            <div className="absolute inset-0 flex items-center justify-center bg-black z-50">
+              <div className="text-center animate-pulse">
+                <h2 className="text-8xl font-bold text-red-600 mb-8" style={{ fontFamily: 'serif' }}>
+                  * But it refused.
+                </h2>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+};
+
+export default SpaceShooter;
